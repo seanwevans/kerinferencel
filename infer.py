@@ -78,7 +78,10 @@ def parse_output(data):
         obj = obj[0]
     if "value" not in obj:
         raise ValueError("Unexpected bpftool output")
-    value_bytes = bytes(obj["value"])
+    # bpftool emits the value as a list of per-byte entries, each either a hex
+    # string ("0x01") or an integer depending on the version. Normalize both.
+    value = obj["value"]
+    value_bytes = bytes(int(b, 16) if isinstance(b, str) else int(b) for b in value)
     if len(value_bytes) < 40:
         raise ValueError("Unexpected output map size")
     arr = np.frombuffer(value_bytes, dtype=np.int32)

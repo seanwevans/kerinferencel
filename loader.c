@@ -201,12 +201,9 @@ int main(int argc, char **argv) {
   printf("Computed size: %zu\n", (size_t)(_binary_kerinferencel_bpf_o_end -
                                           _binary_kerinferencel_bpf_o_start));
 
-  // Create in-memory BPF object from embedded bytecode
-  if (!_binary_kerinferencel_bpf_o_start || !_binary_kerinferencel_bpf_o_end) {
-    fprintf(stderr, "Error: BPF bytecode start or end is NULL\n");
-    return 1;
-  }
-
+  // Create in-memory BPF object from embedded bytecode. The start/end symbols
+  // are linker-defined array markers, so their addresses are never NULL; the
+  // only meaningful sanity check is that the computed size is non-zero.
   size_t obj_size =
       (size_t)((const uint8_t *)_binary_kerinferencel_bpf_o_end -
                (const uint8_t *)_binary_kerinferencel_bpf_o_start);
