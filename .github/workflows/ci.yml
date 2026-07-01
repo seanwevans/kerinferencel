@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+jobs:
+  build:
+    name: Build eBPF program and loader
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang llvm libbpf-dev libelf-dev
+
+      - name: Show toolchain versions
+        run: |
+          clang --version
+          llvm-strip --version
+          gcc --version | head -n 1
+          dpkg -s libbpf-dev | grep -i version || true
+
+      - name: Build
+        run: make
+
+      - name: Verify build artifacts
+        run: |
+          test -f kerinferencel.bpf.o
+          test -f kerinferencel.bpf.bin.o
+          test -f loader
+          echo "Build artifacts present."
+
+      - name: Inspect BPF object sections
+        run: |
+          llvm-objdump -h kerinferencel.bpf.o
+
+  python:
+    name: Python syntax check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Compile-check Python scripts
+        run: python -m py_compile train.py infer.py
