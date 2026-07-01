@@ -1,6 +1,8 @@
 BPF_CLANG ?= clang
 BPF_LLVM_STRIP ?= llvm-strip
-LDFLAGS = -lbpf
+# -z noexecstack: the embedded BPF blob object has no .note.GNU-stack section,
+# which otherwise makes the linker mark the stack executable.
+LDFLAGS = -lbpf -Wl,-z,noexecstack
 CC ?= gcc
 CFLAGS ?= -O2 -g -Wall
 
@@ -8,6 +10,14 @@ CFLAGS ?= -O2 -g -Wall
 KDIR ?= /lib/modules/$(shell uname -r)/build
 KERN_HEADERS = -I$(KDIR)/arch/x86/include/generated/uapi \
                -I$(KDIR)/arch/x86/include/uapi
+
+# When cross-compiling to the BPF target, clang does not automatically add the
+# host multiarch include directory, so <asm/types.h> (pulled in by <linux/bpf.h>)
+# cannot be found. Add it explicitly; this is where linux-libc-dev installs it.
+MULTIARCH := $(shell $(CC) -print-multiarch 2>/dev/null)
+ifneq ($(MULTIARCH),)
+KERN_HEADERS += -I/usr/include/$(MULTIARCH)
+endif
 
 BPF_SRC = kerinferencel.bpf.c
 BPF_OBJ = kerinferencel.bpf.o

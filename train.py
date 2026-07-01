@@ -87,16 +87,59 @@ def evaluate(model, device, data_loader):
     return 100.0 * correct / total
 
 
+def _scalar(x):
+    """Return a Python float from a scalar tensor or number."""
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return float(x.item())
+
+
+def _quantize_bias(bias_fp, input_scale, weight_scales):
+    """Quantize a float bias into the int32 domain used by the eBPF MAC.
+
+    In a quantized linear layer the int32 bias lives at the accumulator scale,
+    i.e. ``input_scale * weight_scale`` (per output channel). The eBPF program
+    adds this bias directly to its integer accumulator, so the bias must be
+    exported as int32 in that domain. Writing the raw float32 bias (as the
+    previous version did) makes the loader reinterpret the float bit-pattern as
+    a garbage int32, corrupting every inference.
+    """
+    return np.round(bias_fp / (input_scale * weight_scales)).astype(np.int32)
+
+
 def export_quantized_parameters(model, prefix=""):
-    """save quantized model"""
+    """Export quantized parameters as raw binary blobs for the eBPF program.
+
+    Weights are exported as int8 (their integer representation) and biases as
+    int32 (quantized into the accumulator domain), matching the layouts the
+    loader and BPF program expect.
+    """
 
     fc1 = model.fc1
     fc2 = model.fc2
 
-    fc1_weight = fc1.weight().int_repr().detach().cpu().numpy()
-    fc1_bias = fc1.bias().detach().cpu().numpy()  # should be int32
-    fc2_weight = fc2.weight().int_repr().detach().cpu().numpy()
-    fc2_bias = fc2.bias().detach().cpu().numpy()  # should be int32
+    fc1_qweight = fc1.weight()
+    fc2_qweight = fc2.weight()
+
+    fc1_weight = fc1_qweight.int_repr().detach().cpu().numpy().astype(np.int8)
+    fc2_weight = fc2_qweight.int_repr().detach().cpu().numpy().astype(np.int8)
+
+    # Per-channel (symmetric) weight scales for each output neuron.
+    fc1_w_scales = fc1_qweight.q_per_channel_scales().detach().cpu().numpy()
+    fc2_w_scales = fc2_qweight.q_per_channel_scales().detach().cpu().numpy()
+
+    # Activation scale feeding each linear layer: the QuantStub scale for fc1,
+    # and the LeakyReLU output scale for fc2 (fall back to fc1's output scale).
+    fc1_in_scale = _scalar(model.quant.scale)
+    fc2_in_scale = _scalar(getattr(model.leaky_relu, "scale", fc1.scale))
+
+    fc1_bias = _quantize_bias(
+        fc1.bias().detach().cpu().numpy(), fc1_in_scale, fc1_w_scales
+    )
+    fc2_bias = _quantize_bias(
+        fc2.bias().detach().cpu().numpy(), fc2_in_scale, fc2_w_scales
+    )
 
     fc1_weight.tofile(prefix + "hweights8.bin")
     fc1_bias.tofile(prefix + "hbias32.bin")

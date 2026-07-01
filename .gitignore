@@ -1,0 +1,11 @@
+# Build artifacts
+kerinferencel.bpf.o
+kerinferencel.bpf.bin.o
+loader
+
+# Python
+__pycache__/
+*.pyc
+
+# Training data downloaded by train.py
+mnist_data/

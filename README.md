@@ -120,7 +120,8 @@ The script will:
 
 - Quantized 8-bit weights to reduce memory usage
 - LeakyReLU activation for numerical stability
-- Loop unrolling with `#pragma unroll` for better performance
+- Bounded loops (verified natively by kernels >= 5.3) instead of full
+  unrolling, which would overflow the 512-byte BPF stack
 - Stack-allocated activations to avoid additional maps
 
 ## Limitations

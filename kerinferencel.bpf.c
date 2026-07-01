@@ -129,13 +129,15 @@ int bpf_mnist_infer(struct trace_event_raw_sys_enter *ctx) {
   // Temporary stack array for hidden activations (int32)
   int hidden_layer[HIDDEN_SIZE];
 
+  // NOTE: The loops below are intentionally *not* unrolled.  Fully unrolling
+  // the 784-wide inner loop spills so many live values that the compiler blows
+  // past the 512-byte BPF stack limit.  Modern kernels (>= 5.3) verify bounded
+  // loops natively, so the plain loops below are both correct and verifiable.
   for (int layer = 0; layer < MAX_LAYERS; layer++) {
     if (layer == 0) {
-#pragma unroll
       for (int j = 0; j < HIDDEN_SIZE; j++) {
         int sum_j = hidB_ptr[j]; // bias is int32
 
-#pragma unroll 16
         for (int i = 0; i < INPUT_SIZE; i++) {
           int weight = hidW_ptr[j * INPUT_SIZE + i]; // int8, sign-extended
           int input_val = in_ptr[i];                 // uint8, treat as int
@@ -144,17 +146,18 @@ int bpf_mnist_infer(struct trace_event_raw_sys_enter *ctx) {
         hidden_layer[j] = leaky_relu_int32(sum_j);
       }
     } else if (layer == 1) {
-#pragma unroll
       for (int o = 0; o < OUTPUT_SIZE; o++) {
         int sum_o = outB_ptr[o];
 
-#pragma unroll
         for (int j = 0; j < HIDDEN_SIZE; j++) {
           int weight = outW_ptr[o * HIDDEN_SIZE + j]; // int8
           int hidden_val = hidden_layer[j];
           sum_o += (weight * hidden_val);
         }
-        out_ptr[o] = leaky_relu_int32(sum_o);
+        // The output layer produces raw logits: the trained model applies no
+        // activation after the final linear layer, so neither do we.  argmax
+        // over these logits selects the predicted digit.
+        out_ptr[o] = sum_o;
       }
     }
   }
